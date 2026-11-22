@@ -48,6 +48,22 @@ const IcoPin = ({ tam = 15, lleno = false }) => (
 const RANGO_PRIO = { urgente: 0, alta: 1, media: 2, baja: 3 };
 const estDe = (id) => ESTADOS.find((e) => e.id === id) || ESTADOS[1];
 const priDe = (id) => PRIORIDADES.find((p) => p.id === id) || null;
+/* DÍAS CREADA (22-nov): cuántos días lleva la tarea desde que se creó. Abierta, sigue contando;
+   completada, se congela en los días que tardó. El color avisa: 7+ días ámbar, 14+ rojo. */
+function diasCreada(t, hoy) {
+  const fin = t.estado === "comp" && t.completada ? iso(new Date(t.completada)) : hoy;
+  return Math.max(0, -dias(fin, t.creadaDia));
+}
+const tonoDias = (t, n) => (t.estado === "comp" ? "hecha" : n >= 14 ? "rojo" : n >= 7 ? "ambar" : "");
+function ContadorDias({ t, hoy, largo }) {
+  const n = diasCreada(t, hoy);
+  const txt = t.estado === "comp" ? "Se completó en " + n + (n === 1 ? " día" : " días") : "Lleva " + n + (n === 1 ? " día" : " días") + " creada";
+  return (
+    <span className={"dc " + tonoDias(t, n) + (largo ? " largo" : "")} title={"Creada el " + fechaCreacion(t.creadaDia) + " · " + txt}>
+      <b className="num">{n}</b>{largo ? (n === 1 ? " día creada" : " días creada") + (t.estado === "comp" ? " · completada" : "") : (n === 1 ? " día" : " días")}
+    </span>
+  );
+}
 const IcoPlantilla = ({ tam = 13 }) => <Svg tam={tam} ancho={1.8}><rect x="4" y="3.5" width="16" height="17" rx="2.5" /><path d="M8 8h8" /><path d="M8 12h8" /><path d="M8 16h5" /></Svg>;
 const IcoCorrida = ({ tam = 12 }) => <Svg tam={tam} ancho={2}><path d="M4 12h12" /><path d="m12 7 5 5-5 5" /><path d="M20 5v14" /></Svg>;
 const IcoObjetivo = ({ tam = 14 }) => <Svg tam={tam} ancho={1.8}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /></Svg>;
@@ -854,7 +870,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
                 </div>
                 {ab && (
                   <div className="gcuerpo">
-                    <div className="cols"><span>Nombre</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Edad</span><span>Tipo</span><span /></div>
+                    <div className="cols"><span>Nombre</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Días creada</span><span>Tipo</span><span /></div>
                     {g.lista.map(filaTarea)}
                     {g.nuevaAqui ? filaNueva() : <button type="button" className="add" onClick={() => abrirNueva(g.key)}><IcoMas />Añadir tarea</button>}
                   </div>
@@ -927,7 +943,6 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
     const pr = priDe(t.prio), tp = tipDe(t.tipo);
     const venc = t.fecha && dias(hoy, t.fecha) < 0 && t.estado !== "comp";
     const hechas = t.subs.filter((x) => x.hecha).length;
-    const edad = Math.max(0, -dias(hoy, t.creadaDia));
     const cls = ["fila", sel[t.id] ? "sel" : "", t.estado === "comp" ? "cerrada" : "", abierta === t.id ? "abierta" : ""].join(" ");
     return (
       <div key={t.id} className={cls} onClick={() => abrirTarea(t.id)}>
@@ -962,7 +977,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
         <button type="button" className={"celda " + abiertoPop("prio", t.id)} onClick={(e) => abrirPop(e, "prio", t.id, 200, 230)} aria-label="Prioridad">
           <Bandera prio={t.prio} />{pr && <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: 12.5 }}>{pr.label}</span>}
         </button>
-        <div className="celda" title={"Creada el " + fechaCreacion(t.creadaDia)}>{edad + (edad === 1 ? " día" : " días")}</div>
+        <div className="celda"><ContadorDias t={t} hoy={hoy} /></div>
         <button type="button" className={"celda " + abiertoPop("tipo", t.id)} onClick={(e) => abrirPop(e, "tipo", t.id, 240, 110)} aria-label="Tipo">
           <span className="chip-tipo" style={{ background: tp ? tp.color : "#FFF4DC", color: tp ? tp.ink : "#8A5300" }}>{tp ? tp.label : "Falta"}</span>
         </button>
@@ -1305,7 +1320,6 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
     const tinte = tema === "claro"
       ? { idea: ["#F2F3F6", "#8D8D8D"], sin: ["#F2F3F6", "#434B61"], prog: ["#FEF6DF", "#8A6100"], rev: ["#FCEBE2", "#A8481A"], corr: ["#F8E3E2", "#B63936"], comp: ["#E4F1E9", "#2F6B46"] }[tA.estado]
       : ["color-mix(in srgb, var(--st-" + tA.estado + ") 16%, var(--bg-2))", "var(--st-" + tA.estado + ")"];
-    const edad = Math.max(0, -dias(hoy, tA.creadaDia));
     const sigo = tA.seguidores.includes(yo);
     const comentario = (c, esHilo) => {
       const p = P[c.autor] || { nombre: c.autor, iniciales: "?", color: "#555" };
@@ -1400,7 +1414,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
             <button type="button" className="dato-btn" onClick={(ev) => abrirPop(ev, "obj", tA.id, 260, 220)} title="El objetivo al que suma esta tarea">
               <IcoObjetivo tam={14} />{objDe(tA.objetivo_id) ? <span>{objDe(tA.objetivo_id).nombre}</span> : <span style={{ color: "var(--t3)" }}>Sin objetivo</span>}
             </button>
-            <span className="edad" title={"Creada el " + fechaCreacion(tA.creadaDia)}>{edad + (edad === 1 ? " día de edad" : " días de edad")}</span>
+            <ContadorDias t={tA} hoy={hoy} largo />
           </div>
 
           <div className="seccion">
@@ -1737,7 +1751,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
                   </div>
                   {abierto && (
                     <div className="gcuerpo">
-                      <div className="cols"><span>Nombre</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Edad</span><span>Tipo</span><span /></div>
+                      <div className="cols"><span>Nombre</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Días creada</span><span>Tipo</span><span /></div>
                       {g.lista.map(filaTarea)}
                       {g.nuevaAqui ? filaNueva() : (
                         <button type="button" className="add" onClick={() => abrirNueva(g.key)}><IcoMas />Añadir tarea</button>

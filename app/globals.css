@@ -73,10 +73,10 @@ body{margin:0}
 .pastilla{font-size:12px;font-weight:500;border-radius:8px;padding:3px 10px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
 .conteo{font-size:12px;color:var(--t3)}
 .gcuerpo{padding-left:22px}
-.cols{display:grid;grid-template-columns:minmax(360px,1fr) 84px 72px 96px 80px 60px 116px 28px;gap:10px;align-items:center;height:32px;padding:0 8px 0 28px;border-bottom:1px solid var(--b1);font-size:12px;font-weight:500;color:var(--t3);min-width:min-content}
+.cols{display:grid;grid-template-columns:minmax(360px,1fr) 84px 72px 96px 80px 84px 116px 28px;gap:10px;align-items:center;height:32px;padding:0 8px 0 28px;border-bottom:1px solid var(--b1);font-size:12px;font-weight:500;color:var(--t3);min-width:min-content}
 .cols > span{text-align:center;white-space:nowrap}
 .cols > span:first-child{text-align:left;padding-left:13px}
-.fila{position:relative;display:grid;grid-template-columns:minmax(360px,1fr) 84px 72px 96px 80px 60px 116px 28px;gap:10px;align-items:center;min-height:42px;padding:0 8px 0 28px;border-bottom:1px solid var(--b1);cursor:pointer;min-width:min-content}
+.fila{position:relative;display:grid;grid-template-columns:minmax(360px,1fr) 84px 72px 96px 80px 84px 116px 28px;gap:10px;align-items:center;min-height:42px;padding:0 8px 0 28px;border-bottom:1px solid var(--b1);cursor:pointer;min-width:min-content}
 .fila:hover{background:var(--row)}
 .fila.sel{background:var(--ac-soft)}
 .fila.abierta{background:var(--ac-soft)}
@@ -1011,3 +1011,12 @@ div.desc{cursor:text}
   .bus-fila .cuadro,.bus-fila .caras,.bus-fila>.cara,.bus-fecha{display:none}
   .bus-pie{display:none}
 }
+
+/* ═════ DÍAS CREADA (22-nov) — contador desde que se creó la tarea ═════ */
+.dc{display:inline-flex;align-items:baseline;gap:3px;height:22px;padding:0 7px;border-radius:6px;font-size:12px;color:var(--t2);background:var(--bg-4);white-space:nowrap;align-items:center}
+.dc b{font-size:13px;font-weight:700;color:var(--t1);font-variant-numeric:tabular-nums}
+.dc.ambar{background:#FFF4DC;color:#8A5300}.dc.ambar b{color:#8A5300}
+.dc.rojo{background:color-mix(in srgb,var(--rojo-txt) 16%,transparent);color:var(--rojo-txt)}.dc.rojo b{color:var(--rojo-txt)}
+.dc.hecha{background:transparent;color:var(--t3)}.dc.hecha b{color:var(--t3)}
+.dc.largo{height:30px;padding:0 10px;font-size:12.5px}
+.dc.largo b{font-size:15px}
