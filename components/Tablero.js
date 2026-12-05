@@ -11,6 +11,8 @@ import Feedback from "@/components/Feedback";
 import Reuniones from "@/components/Reuniones";
 import Objetivos, { medirObjetivo } from "@/components/Objetivos";
 import Buscador, { anotarReciente } from "@/components/Buscador";
+import Acuerdo from "@/components/Acuerdo";
+import { TEXTO_RECORDAR } from "@/lib/acuerdo";
 import Resumen, { armarBase, medirRango, minutosDe } from "@/components/Resumen";
 import { corridasDe, pideMotivo, MOTIVOS } from "@/lib/corridas";
 import { ATAJOS_RECURRENCIA, DIAS_SEMANA_CORTO, diaSemanaDe, mismaRecurrencia, opcionesDelMes, siguienteVuelta, textoRecurrencia, vueltasEntre } from "@/lib/recurrencia";
@@ -154,6 +156,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   const [objetivos, setObjetivos] = useState(() => cache?.objetivos || []);
   /* Plantillas: tareas que se repiten a mano, guardadas con su descripción y subtareas. */
   const [plantillas, setPlantillas] = useState(() => cache?.plantillas || []);
+  /* Registro del acuerdo de trabajo: errores de datos y dinero ahorrado (KPI 4 y 7). */
+  const [registro, setRegistro] = useState(() => cache?.registro || []);
+  const [listoTxt, setListoTxt] = useState("");
   const [arrastrandoPin, setArrastrandoPin] = useState(null);
   const pinesRef = useRef(pines);
   pinesRef.current = pines;
@@ -210,7 +215,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
 
   /* ── lectura y tiempo real ── */
   const cargar = useCallback(async () => {
-    const [a, b, l, v, hi, pr, pp, ob, pl] = await Promise.all([
+    const [a, b, l, v, hi, pr, pp, ob, pl, rg] = await Promise.all([
       supabase.from("tareas").select("*").order("creada", { ascending: true }),
       supabase.from("comentarios").select("*").order("creado", { ascending: true }),
       supabase.from("lecturas").select("comentario_id"),
@@ -220,7 +225,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
       supabase.from("propuestas").select("*").order("creado", { ascending: false }).limit(300),
       supabase.from("objetivos").select("*").order("creado", { ascending: true }),
       supabase.from("plantillas").select("*").order("nombre", { ascending: true }),
+      supabase.from("registro").select("*").order("fecha", { ascending: false }).limit(1000),
     ]);
+    if (!rg.error) setRegistro(rg.data || []);
     if (!pl.error) setPlantillas(pl.data || []);
     if (!ob.error) setObjetivos(ob.data || []);
     if (!pp.error) setPropuestas(pp.data || []);
@@ -257,6 +264,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "propuestas" }, aplicarCambio(setPropuestas))
       .on("postgres_changes", { event: "*", schema: "public", table: "objetivos" }, aplicarCambio(setObjetivos))
       .on("postgres_changes", { event: "*", schema: "public", table: "plantillas" }, aplicarCambio(setPlantillas))
+      .on("postgres_changes", { event: "*", schema: "public", table: "registro" }, aplicarCambio(setRegistro))
       /* Las prioridades son de cada uno: lo que cambie en otro dispositivo se vuelve a leer. */
       .on("postgres_changes", { event: "*", schema: "public", table: "prioridades" }, () => {
         supabase.from("prioridades").select("tarea_id, orden").order("orden", { ascending: true }).then(({ data, error }) => { if (!error) setPines((data || []).map((x) => x.tarea_id)); });
@@ -284,10 +292,10 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   /* La copia del navegador se guarda sola, un rato después del último cambio. */
   useEffect(() => {
     const t = setTimeout(() => {
-      try { localStorage.setItem("tf-datos", JSON.stringify({ filas: filas.filter((f) => !String(f.id).startsWith("tmp-")), coms: coms.filter((c) => !String(c.id).startsWith("tmp-") && !c.subiendo), leidas: [...leidas], vueltas, historial: historial.slice(-400), pines, propuestas: propuestas.slice(0, 200), objetivos, plantillas })); } catch {}
+      try { localStorage.setItem("tf-datos", JSON.stringify({ filas: filas.filter((f) => !String(f.id).startsWith("tmp-")), coms: coms.filter((c) => !String(c.id).startsWith("tmp-") && !c.subiendo), leidas: [...leidas], vueltas, historial: historial.slice(-400), pines, propuestas: propuestas.slice(0, 200), objetivos, plantillas, registro })); } catch {}
     }, 500);
     return () => clearTimeout(t);
-  }, [filas, coms, leidas, vueltas, historial, pines, propuestas, objetivos, plantillas]);
+  }, [filas, coms, leidas, vueltas, historial, pines, propuestas, objetivos, plantillas, registro]);
 
   /* Las imágenes son privadas: se piden links firmados (valen 7 días) para las que falten. */
   useEffect(() => {
@@ -1118,6 +1126,28 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
         </button>
       </>);
     }
+    if (pop.tipo === "listo") {
+      const t = tareas.find((x) => x.id === tg);
+      if (!t) return null;
+      const cerrar = async () => {
+        const dato = listoTxt.trim();
+        if (!dato) return;
+        setPop(null);
+        const ok = await enviarComentario("**Listo:** " + dato, null, [], t.id);
+        if (ok === false) { avisar("No se pudo mandar el «Listo»."); return; }
+        cambiarTarea(t.id, { estado: "comp" });
+        avisar("Cerrada con «Listo»");
+      };
+      return (
+        <div className="mot listo-pop">
+          <b className="mot-tit">Cerrar con «Listo»</b>
+          <span className="mot-sub">Escribe el dato exacto de cómo quedó: fecha, hora con zona horaria, lugar, código o monto. Queda en el hilo y la tarea se completa.</span>
+          <textarea className="listo-txt" autoFocus value={listoTxt} maxLength={600} placeholder="Ej.: reservado el hotel Alma, 12 al 14 de dic, código 48213."
+            onChange={(e) => setListoTxt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); cerrar(); } }} />
+          <div className="mot-otro"><span className="esp" /><button type="button" className="btn-chico sec" onClick={() => setPop(null)}>Cancelar</button><button type="button" className="btn-chico pri" disabled={!listoTxt.trim()} onClick={cerrar}>Listo y completar</button></div>
+        </div>
+      );
+    }
     if (pop.tipo === "plant") {
       const elegida = nueva?.plantilla?.id;
       const usar = (p) => {
@@ -1389,6 +1419,17 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
             <button type="button" className="chip-est" style={{ background: tinte[0], color: tinte[1] }} onClick={(ev) => abrirPop(ev, "estado", tA.id, 230, 290)}>
               <IconoEstado estado={tA.estado} />{e.label}<Svg tam={12} ancho={2}><path d="m6 9 6 6 6-6" /></Svg>
             </button>
+            {tA.estado !== "comp" && tA.resp.includes(yo) && !tA.recurrencia && (
+              <button type="button" className="dato-btn listo-btn" onClick={(ev) => { setListoTxt(""); abrirPop(ev, "listo", tA.id, 320, 230); }} title="Cerrar el pedido con «Listo» y el dato exacto, como pide el acuerdo de trabajo">
+                <IcoTilde tam={13} /><span>Listo</span>
+              </button>
+            )}
+            {tA.estado !== "comp" && tA.resp.length > 0 && !tA.resp.includes(yo) && (
+              <button type="button" className="dato-btn" onClick={async () => { const ok = await enviarComentario(TEXTO_RECORDAR, null, [], tA.id); if (ok !== false) avisar("Recordatorio enviado. Cuenta en el KPI 2."); }}
+                title="Volver a preguntar por este pedido. Queda en el hilo y cuenta como recordatorio en los KPIs del acuerdo.">
+                <Svg tam={14} ancho={1.8}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Svg><span>Recordar</span>
+              </button>
+            )}
             <button type="button" className="dato-btn" onClick={(ev) => abrirPop(ev, "prio", tA.id, 200, 230)}>
               <Bandera prio={tA.prio} tam={14} />{pr ? <span>{pr.label}</span> : <span className="falta-chip">Falta</span>}
             </button>
@@ -1409,10 +1450,14 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
             {corridas.get(tA.id) && (() => {
               const cs = corridas.get(tA.id);
               const detalle = "Primera fecha: " + fechaCorta(cs[0].de) + cs.map((c) => "\n• " + fechaCorta(c.de) + " → " + (c.a ? fechaCorta(c.a) : "sin fecha") + (c.motivo ? ": " + c.motivo : "")).join("");
-              return <span className="chip corrida" title={detalle}><IcoCorrida tam={13} />Se corrió {cs.length} {cs.length === 1 ? "vez" : "veces"}</span>;
+              return <span className={"chip corrida" + (cs.length >= 2 ? " mucho" : "")} title={detalle + (cs.length >= 2 ? "\n\nEl acuerdo de trabajo: la fecha no se mueve más de una vez." : "")}><IcoCorrida tam={13} />Se corrió {cs.length} {cs.length === 1 ? "vez" : "veces"}</span>;
             })()}
             <button type="button" className="dato-btn" onClick={(ev) => abrirPop(ev, "obj", tA.id, 260, 220)} title="El objetivo al que suma esta tarea">
               <IcoObjetivo tam={14} />{objDe(tA.objetivo_id) ? <span>{objDe(tA.objetivo_id).nombre}</span> : <span style={{ color: "var(--t3)" }}>Sin objetivo</span>}
+            </button>
+            <button type="button" className={"dato-btn" + (tA.es_pago ? " pago-on" : "")} onClick={() => cambiarTarea(tA.id, { es_pago: !tA.es_pago })}
+              title="Marcar como pago o vencimiento: entra en el KPI 5, pagos en fecha" aria-pressed={!!tA.es_pago}>
+              <Svg tam={14} ancho={1.8}><rect x="2.5" y="5.5" width="19" height="13" rx="2.5" /><path d="M2.5 10h19" /><path d="M6.5 15h3" /></Svg><span>{tA.es_pago ? "Es un pago" : "¿Es un pago?"}</span>
             </button>
             <ContadorDias t={tA} hoy={hoy} largo />
           </div>
@@ -1560,7 +1605,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   useEffect(() => {
     const alTeclear = (e) => {
       const k = (e.key || "").toLowerCase();
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (k === "j" || k === "k")) {
+      const t = e.target, escribiendo = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      /* Escribiendo, ⌘K es «link» del editor: ahí el buscador abre solo con ⌘J. */
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (k === "j" || (k === "k" && !escribiendo))) {
         e.preventDefault(); setPop(null); setBuscar((b) => !b);
       }
     };
@@ -1697,6 +1744,8 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
             <h1>Resumen</h1>
           </div>
           <div className="bdj-scroll">
+            <Acuerdo tareas={tareas} coms={coms} historial={historial} registro={registro} setRegistro={setRegistro} corridas={corridas}
+              P={P} claves={claves.filter((k) => P[k]?.rol !== "Solo prueba")} yo={yo} avisar={avisar} abrirTarea={abrirTarea} />
             <Resumen tareas={tareas} vueltas={vueltas} corridas={corridas} P={P} claves={claves.filter((k) => P[k]?.rol !== "Solo prueba")} abrirTarea={abrirTarea} tipDe={tipDe} />
           </div>
         </>) : vista === "bandeja" ? (<>

@@ -140,6 +140,14 @@ export function usarEditor(txt, setTxt) {
     const ins = (a > 0 && !/\s/.test(v[a - 1]) ? " @" : "@");
     reemplazar(a, el ? el.selectionEnd : a, ins, a + ins.length, a + ins.length);
   };
+  /* CONSULTA 1-3-1 (playbook de asistencia, 5-dic): 1 pedido, 3 opciones con precio, 1 recomendación. */
+  const plantilla131 = () => {
+    const el = ref.current; const v = el ? el.value : txt; const a = el ? el.selectionStart : v.length;
+    const pre = a > 0 && v[a - 1] !== "\n" ? "\n" : "";
+    const ins = pre + "**Pedido:** \n- **Opción A:**  · $\n- **Opción B:**  · $\n- **Opción C:**  · $\n**Recomiendo:** ";
+    const cur = a + pre.length + "**Pedido:** ".length;
+    reemplazar(a, el ? el.selectionEnd : a, ins, cur, cur);
+  };
   /* Devuelve true si la tecla ya la usó el editor. */
   const teclas = (e) => {
     const mod = e.metaKey || e.ctrlKey;
@@ -160,7 +168,21 @@ export function usarEditor(txt, setTxt) {
     }
     return false;
   };
-  return { ref, envolver, lista, link, arroba, teclas };
+  return { ref, envolver, lista, link, arroba, plantilla131, teclas };
+}
+/* CLAVES FUERA DE LA APP (playbook de asistencia, 5-dic): ninguna clave, tarjeta ni código va en un
+   comentario; van en 1Password. Esto avisa antes de mandar algo que lo parece. No bloquea: la segunda
+   vez que se toca Enviar, se manda igual. */
+export function pareceClave(t) {
+  const x = t || "";
+  /* Una palabra de clave y, a pocas palabras, algo con letras Y números (Hola1234!, pX9q-2k). */
+  const conPalabra = /\b(contraseñas?|password|passwd|pass|claves?|usuario y clave|c[oó]digos? de (verificaci[oó]n|seguridad|respaldo))\b[\s\S]{0,60}?["'«:=\s](?=[^\s"'»]*\d)(?=[^\s"'»]*[a-zA-ZñÑ])[^\s"'»]{6,}/i.test(x);
+  /* Un PIN o código numérico pegado a su palabra. */
+  const pin = /\b(pin|c[oó]digo de (verificaci[oó]n|seguridad|acceso))\b\D{0,20}\b\d{4,8}\b/i.test(x);
+  /* Llaves de servicios y números de tarjeta. */
+  const llave = /\b(sk|pk|ghp|gho|xox[bpa]|AKIA)[-_]?[A-Za-z0-9]{12,}/.test(x);
+  const tarjeta = /\b(?:\d[ -]?){15,16}\b/.test(x);
+  return conPalabra || pin || llave || tarjeta;
 }
 export function BarraFormato({ ed, conArroba = true }) {
   const B = ({ t, on, children }) => <button type="button" className="fmt-btn" title={t} aria-label={t} onMouseDown={(e) => e.preventDefault()} onClick={on}>{children}</button>;
@@ -173,6 +195,8 @@ export function BarraFormato({ ed, conArroba = true }) {
       <B t="Viñetas" on={() => ed.lista("ul")}><Svg tam={15} ancho={1.8}><path d="M9 6h11" /><path d="M9 12h11" /><path d="M9 18h11" /><circle cx="4.5" cy="6" r=".9" fill="currentColor" /><circle cx="4.5" cy="12" r=".9" fill="currentColor" /><circle cx="4.5" cy="18" r=".9" fill="currentColor" /></Svg></B>
       <B t="Lista numerada" on={() => ed.lista("ol")}><Svg tam={15} ancho={1.8}><path d="M10 6h10" /><path d="M10 12h10" /><path d="M10 18h10" /><path d="M4 5h1v4" /><path d="M4 9h2" /><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" /></Svg></B>
       <B t="Link · ⌘K" on={ed.link}><Svg tam={15} ancho={1.8}><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></Svg></B>
+      <span className="fmt-sep" />
+      <B t="Consulta 1-3-1: 1 pedido, 3 opciones con precio y 1 recomendación" on={ed.plantilla131}><span className="fmt-131">1-3-1</span></B>
       {conArroba && <B t="Nombrar a alguien" on={ed.arroba}><Svg tam={15} ancho={1.8}><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></Svg></B>}
     </span>
   );
@@ -391,6 +415,7 @@ export function Composer({ P, claves, placeholder, autoFocus, onEnviar, onCancel
   const [arrastrando, setArrastrando] = useState(false);
   const inputRef = useRef(null);
   const [avisoTipo, setAvisoTipo] = useState("");
+  const [avisoClave, setAvisoClave] = useState(false);
   const sumar = (files) => {
     const todos = [...files];
     const ok = todos.filter((f) => TIPOS_OK.includes(f.type) && f.size <= PESO_MAX);
@@ -401,6 +426,8 @@ export function Composer({ P, claves, placeholder, autoFocus, onEnviar, onCancel
   };
   const enviar = async () => {
     if (!txt.trim() && !archivos.length) return;
+    if (!avisoClave && pareceClave(txt)) { setAvisoClave(true); return; }
+    setAvisoClave(false);
     const t = txt, a = archivos;
     setTxt(""); setArchivos([]);
     const ok = await onEnviar(t, a);
@@ -437,6 +464,7 @@ export function Composer({ P, claves, placeholder, autoFocus, onEnviar, onCancel
         </div>
       )}
       {avisoTipo && <span className="comp-aviso">{avisoTipo}</span>}
+      {avisoClave && <span className="comp-aviso clave">Esto parece una clave, una tarjeta o un código. Esos datos van en 1Password, no en la app. Si igual quieres mandarlo, vuelve a tocar Enviar.</span>}
       {gr.grabando && (
         <div className="grab">
           <span className="grab-punto" /><span className="grab-t">{mmss(gr.seg)}</span>
@@ -446,7 +474,7 @@ export function Composer({ P, claves, placeholder, autoFocus, onEnviar, onCancel
         </div>
       )}
       <textarea ref={ed.ref} placeholder={placeholder} value={txt} autoFocus={autoFocus} aria-label={placeholder} hidden={gr.grabando}
-        onChange={(e) => setTxt(e.target.value)}
+        onChange={(e) => { setTxt(e.target.value); if (avisoClave) setAvisoClave(false); }}
         onPaste={(e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); sumar(f); } }}
         onKeyDown={(e) => {
           if (e.key === "Escape" && onCancelar) { e.preventDefault(); onCancelar(); }
