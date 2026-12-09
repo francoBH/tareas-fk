@@ -48,6 +48,12 @@ const IcoPin = ({ tam = 15, lleno = false }) => (
   </svg>
 );
 const RANGO_PRIO = { urgente: 0, alta: 1, media: 2, baja: 3 };
+/* IMPORTANCIA 1 A 5 (9-dic-2026, Franco): 1 es lo más importante. Ordena «Mi semana» y, dentro de cada
+   grupo, todas las listas: primero la importancia, después la fecha. Sin marcar va al final. */
+const IMPORTANCIAS = [[1, "La más importante"], [2, "Muy importante"], [3, "Importante"], [4, "Puede esperar"], [5, "La menos importante"]];
+const ImpNum = ({ n, tam = 22 }) => (n
+  ? <span className={"imp-n" + (n <= 2 ? " fuerte" : "")} style={{ width: tam, height: tam, fontSize: Math.round(tam * 0.55) }}>{n}</span>
+  : <span className="imp-n vacio" style={{ width: tam, height: tam, fontSize: Math.round(tam * 0.55) }}>–</span>);
 const estDe = (id) => ESTADOS.find((e) => e.id === id) || ESTADOS[1];
 const priDe = (id) => PRIORIDADES.find((p) => p.id === id) || null;
 /* DÍAS CREADA (22-nov): cuántos días lleva la tarea desde que se creó. Abierta, sigue contando;
@@ -82,6 +88,7 @@ function textoCambio(h, P) {
     case "estado": return ["cambió el estado", estDe(a).label, estDe(d).label];
     case "fecha": return !a ? ["puso la fecha", null, fecha(d)] : !d ? ["quitó la fecha", fecha(a)] : ["cambió la fecha", fecha(a), fecha(d)];
     case "prio": return !d ? ["quitó la prioridad", priDe(a)?.label] : ["cambió la prioridad", priDe(a)?.label || null, priDe(d)?.label];
+    case "importancia": return !d ? ["quitó la importancia", a ? String(a) : null] : ["cambió la importancia", a ? String(a) : null, String(d)];
     case "tipo": return ["cambió el tipo", tipDe(a)?.label, tipDe(d)?.label];
     case "nombre": return ["cambió el nombre", a, d];
     case "recurrencia": return !d ? ["dejó de repetirse"] : ["hizo que se repita", a ? textoRecurrencia(a) : null, textoRecurrencia(d)];
@@ -180,6 +187,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   const [perIni, setPerIni] = useState("semana");
   const [orden, setOrden] = useState("fecha");
   const [verComp, setVerComp] = useState(false);
+  const [semPersona, setSemPersona] = useState(null); /* Mi semana: de quién (null = yo) */
   const [plegados, setPlegados] = useState({});
   const [sel, setSel] = useState({});
   const [pop, setPop] = useState(null);
@@ -418,6 +426,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   /* ── crear ── */
   const defaultsGrupo = (key) => {
     const base = { nombre: "", resp: [yo], fecha: hoy, prio: null, tipo: vista === "todas" || vista === "rec" || vista === "inicio" ? null : vista, estado: "sin", recurrencia: vista === "rec" ? { regla: "semanal" } : null };
+    if (vista === "semana") { base.fecha = hoy; base.resp = [semPersona || yo]; return base; }
     if (orden === "fecha" || vista === "inicio") {
       const mapa = { atrasadas: hoy, hoy, manana: mas(hoy, 1), semana: mas(hoy, 2), siguiente: mas(hoy, 7), adelante: mas(hoy, 14), sinfecha: null };
       base.fecha = key in mapa ? mapa[key] : hoy;
@@ -642,17 +651,25 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
 
   /* ══ armado ══ */
   const q = sinTildes(busca.trim());
-  const deVista = tareas.filter((t) => vista === "todas" || (vista === "inicio" ? t.resp.includes(yo) : vista === "rec" ? !!t.recurrencia : t.tipo === vista));
+  /* MI SEMANA: lo pendiente de una persona que vence hasta el domingo, más lo atrasado. */
+  const quienSem = semPersona || yo;
+  const finSemana = mas(hoy, 7 - (dow(hoy) === 0 ? 7 : dow(hoy)));
+  const enSemana = (t) => t.resp.includes(quienSem) && t.estado !== "comp" && !!t.fecha && t.fecha <= finSemana;
+  const deVista = tareas.filter((t) => vista === "todas" || (vista === "semana" ? enSemana(t) : vista === "inicio" ? t.resp.includes(yo) : vista === "rec" ? !!t.recurrencia : t.tipo === vista));
   const visibles = deVista
-    .filter((t) => ((verComp && vista !== "inicio") || t.estado !== "comp") && (vista === "inicio" || !q || sinTildes(t.nombre).includes(q)))
+    .filter((t) => ((verComp && vista !== "inicio" && vista !== "semana") || t.estado !== "comp") && (vista === "inicio" || !q || sinTildes(t.nombre).includes(q)))
     .sort((a, b) => {
+      const ia = a.importancia || 9, ib = b.importancia || 9;
+      if (ia !== ib) return ia - ib;
       const fa = a.fecha || "9999", fb = b.fecha || "9999";
       if (fa !== fb) return fa < fb ? -1 : 1;
       return (RANGO_PRIO[a.prio] ?? 9) - (RANGO_PRIO[b.prio] ?? 9);
     });
 
   let defs;
-  if (orden === "fecha" || vista === "inicio") {
+  if (vista === "semana") {
+    defs = [{ key: "semana", label: "Semana del " + fechaCorta(mas(finSemana, -6)) + " al " + fechaCorta(finSemana), texto: true, color: "var(--t1)", de: () => true }];
+  } else if (orden === "fecha" || vista === "inicio") {
     defs = [["atrasadas", "Atrasadas"], ["hoy", "Hoy"], ["manana", "Mañana"], ["semana", "Esta semana"], ["siguiente", "Semana siguiente"], ["adelante", "Más adelante"], ["sinfecha", "Sin fecha"]]
       .map(([key, label]) => ({ key, label, texto: true, color: key === "atrasadas" ? "var(--neg)" : key === "sinfecha" ? "var(--t3)" : "var(--t1)", de: (t) => cercania(hoy, t.fecha) === key }));
   } else if (orden === "prioridad") {
@@ -681,6 +698,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
     abrirTarea(ordenIds[(i + paso + ordenIds.length) % ordenIds.length]);
   };
 
+  const miSemana = tareas.filter((t) => t.resp.includes(yo) && t.estado !== "comp" && !!t.fecha && t.fecha <= finSemana).length;
   const urgentes = (tipo) => tareas.filter((t) => (tipo === "todas" || (tipo === "rec" ? !!t.recurrencia : t.tipo === tipo)) && t.estado !== "comp" && t.fecha && dias(hoy, t.fecha) <= 0).length;
   const navs = [{ id: "todas", label: "Todas" }].concat(TIPOS.map((x) => ({ id: x.id, label: x.label, color: x.color })), [{ id: "rec", label: "Recurrentes" }]);
   const vistaTipo = tipDe(vista);
@@ -878,7 +896,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
                 </div>
                 {ab && (
                   <div className="gcuerpo">
-                    <div className="cols"><span>Nombre</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Días creada</span><span>Tipo</span><span /></div>
+                    <div className="cols"><span>Nombre</span><span>Importancia</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Días creada</span><span>Tipo</span><span /></div>
                     {g.lista.map(filaTarea)}
                     {g.nuevaAqui ? filaNueva() : <button type="button" className="add" onClick={() => abrirNueva(g.key)}><IcoMas />Añadir tarea</button>}
                   </div>
@@ -974,6 +992,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
             <button type="button" className="lapiz" aria-label="Renombrar" onClick={(e) => { parar(e); setRen(t.id); setRenDraft(t.nombre); setPop(null); }}><IcoLapiz /></button>
           </>)}
         </div>
+        <button type="button" className={"celda " + abiertoPop("imp", t.id)} onClick={(e) => abrirPop(e, "imp", t.id, 230, 260)} aria-label={"Importancia: " + (t.importancia || "sin marcar")} title="Importancia: 1 es lo más importante">
+          <ImpNum n={t.importancia} />
+        </button>
         <button type="button" className={"celda " + abiertoPop("resp", t.id)} onClick={(e) => abrirPop(e, "resp", t.id, 230, 130)} aria-label="Responsables">
           {t.resp.length ? <Caras ids={t.resp} P={P} /> : <span className="hueco"><Svg tam={16} ancho={1.7}><circle cx="10" cy="8" r="3.5" /><path d="M3.5 19.5a6.5 6.5 0 0 1 13 0" /><path d="M19 8v6" /><path d="M16 11h6" /></Svg></span>}
         </button>
@@ -1031,6 +1052,15 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
         );
         return [tit, opt, recurrente];
       });
+    }
+    if (pop.tipo === "imp") {
+      const actual = valorDe(tg, "importancia");
+      return (<>
+        <span className="pop-tit">Importancia</span>
+        {IMPORTANCIAS.map(([n, l]) => <Opt key={n} on={actual === n && tg !== "lote"} onClick={() => { aplicar(tg, { importancia: n }); cerrarPop(); }}><ImpNum n={n} tam={20} />{l}</Opt>)}
+        <span className="psep" />
+        <Opt onClick={() => { aplicar(tg, { importancia: null }); cerrarPop(); }}><ImpNum n={null} tam={20} /><span style={{ color: "var(--t3)" }}>Quitar importancia</span></Opt>
+      </>);
     }
     if (pop.tipo === "prio") {
       const actual = valorDe(tg, "prio");
@@ -1180,7 +1210,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
         <Opt onClick={() => { setRen(t.id); setRenDraft(t.nombre); setPop(null); setAbierta(null); }}>Renombrar</Opt>
         <Opt onClick={async () => {
           setPop(null);
-          const { error } = await supabase.from("tareas").insert({ nombre: t.nombre + " (Copia)", tipo: t.tipo, estado: t.estado, prio: t.prio, resp: t.resp, fecha: t.fecha, descripcion: t.desc, subtareas: t.subs, creado_por: yo });
+          const { error } = await supabase.from("tareas").insert({ nombre: t.nombre + " (Copia)", tipo: t.tipo, estado: t.estado, prio: t.prio, importancia: t.importancia || null, resp: t.resp, fecha: t.fecha, descripcion: t.desc, subtareas: t.subs, creado_por: yo });
           if (error) avisar("No se pudo duplicar."); else { avisar("Tarea duplicada"); cargar(); }
         }}>Duplicar</Opt>
         <Opt onClick={async () => {
@@ -1430,6 +1460,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
                 <Svg tam={14} ancho={1.8}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Svg><span>Recordar</span>
               </button>
             )}
+            <button type="button" className="dato-btn" onClick={(ev) => abrirPop(ev, "imp", tA.id, 230, 260)} title="Importancia: 1 es lo más importante">
+              <ImpNum n={tA.importancia} tam={20} />{tA.importancia ? <span>{IMPORTANCIAS[tA.importancia - 1][1]}</span> : <span className="falta-chip">Falta importancia</span>}
+            </button>
             <button type="button" className="dato-btn" onClick={(ev) => abrirPop(ev, "prio", tA.id, 200, 230)}>
               <Bandera prio={tA.prio} tam={14} />{pr ? <span>{pr.label}</span> : <span className="falta-chip">Falta</span>}
             </button>
@@ -1642,6 +1675,11 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
           <span>Inicio</span>
           {esperanRevision.length > 0 && <span className="cnt" title="Esperan tu revisión">{esperanRevision.length}</span>}
         </button>
+        <button type="button" className={"nav " + (vista === "semana" ? "on" : "")} onClick={() => { setSemPersona(null); irA("semana"); }}>
+          <Svg tam={16} ancho={1.7}><rect x="3" y="4.5" width="18" height="16" rx="2.5" /><path d="M3 9.5h18" /><path d="M8 2.5v4" /><path d="M16 2.5v4" /><path d="M7.5 14h4" /><path d="M7.5 17h7" /></Svg>
+          <span>Mi semana</span>
+          {miSemana > 0 && <span className="cnt" title="Pendientes de esta semana">{miSemana}</span>}
+        </button>
         <button type="button" className={"nav " + (vista === "bandeja" ? "on" : "")} onClick={() => irA("bandeja")}>
           <Svg tam={16} ancho={1.7}><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></Svg>
           <span>Bandeja</span>
@@ -1696,6 +1734,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
           <button type="button" className={"nav nav-bandeja " + (vista === "inicio" ? "on" : "")} onClick={() => irA("inicio")} aria-label="Inicio" title="Inicio">
             <Svg tam={16} ancho={1.7}><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9v11h14V9" /><path d="M10 20v-6h4v6" /></Svg>
             {esperanRevision.length > 0 && <span className="cnt">{esperanRevision.length}</span>}
+          </button>
+          <button type="button" className={"nav nav-bandeja " + (vista === "semana" ? "on" : "")} onClick={() => { setSemPersona(null); irA("semana"); }} aria-label="Mi semana" title="Mi semana">
+            <Svg tam={16} ancho={1.7}><rect x="3" y="4.5" width="18" height="16" rx="2.5" /><path d="M3 9.5h18" /><path d="M8 2.5v4" /><path d="M16 2.5v4" /><path d="M7.5 14h4" /><path d="M7.5 17h7" /></Svg>{miSemana > 0 && <span className="cnt">{miSemana}</span>}
           </button>
           <button type="button" className={"nav nav-bandeja " + (vista === "bandeja" ? "on" : "")} onClick={() => irA("bandeja")} aria-label="Bandeja de entrada" title="Bandeja de entrada">
             <Svg tam={16} ancho={1.8}><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></Svg>
@@ -1762,17 +1803,22 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
         <div className="head">
           {vistaTipo && <span className="cuadro" style={{ width: 18, height: 18, borderRadius: 5, background: vistaTipo.color }} />}
           {vista === "rec" && <span style={{ color: "var(--ac-ink)", display: "inline-flex" }}><Svg tam={20} ancho={1.7}><path d="M17 2.5 20.5 6 17 9.5" /><path d="M3.5 11V9.5a3.5 3.5 0 0 1 3.5-3.5h13.5" /><path d="M7 21.5 3.5 18 7 14.5" /><path d="M20.5 13v1.5a3.5 3.5 0 0 1-3.5 3.5H3.5" /></Svg></span>}
-          <h1>{vistaTipo ? vistaTipo.label : vista === "rec" ? "Recurrentes" : "Todas"}</h1>
+          <h1>{vista === "semana" ? (quienSem === yo ? "Mi semana" : "Semana de " + P[quienSem].nombre.split(" ")[0]) : vistaTipo ? vistaTipo.label : vista === "rec" ? "Recurrentes" : "Todas"}</h1>
           <span className="sub">{abiertasVista + (abiertasVista === 1 ? " abierta" : " abiertas")}</span>
           <span className="esp" />
           {buscando && <input className="buscar" placeholder="Buscar por nombre" value={busca} autoFocus aria-label="Buscar tareas" onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { setBusca(""); setBuscando(false); } }} />}
           <button type="button" className="btn btn-ico" onClick={() => { setBuscando(!buscando); if (buscando) setBusca(""); }} aria-label="Buscar">
             <Svg ancho={1.8}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></Svg>
           </button>
-          <button type="button" className="btn" onClick={(e) => abrirPop(e, "orden", "orden", 230, 300)}>
+          {vista === "semana" && (
+            <div className="sem-quien" role="group" aria-label="De quién es la semana">
+              {claves.map((id) => <button key={id} type="button" className={quienSem === id ? "on" : ""} onClick={() => setSemPersona(id === yo ? null : id)}>{id === yo ? "Yo" : P[id].nombre.split(" ")[0]}</button>)}
+            </div>
+          )}
+          {vista !== "semana" && <button type="button" className="btn" onClick={(e) => abrirPop(e, "orden", "orden", 230, 300)}>
             <Svg tam={14} ancho={1.8}><path d="M4 6h9" /><path d="M4 12h7" /><path d="M4 18h5" /><path d="M17 5v14" /><path d="m14 16 3 3 3-3" /></Svg>
             <span className="ocultar-movil">Ordenar por</span><b>{{ fecha: "Fecha", prioridad: "Prioridad", tipo: "Tipo", estado: "Estado", responsable: "Responsable" }[orden]}</b>
-          </button>
+          </button>}
           <button type="button" className="btn-pri" onClick={() => abrirNueva("__top")}><IcoMas tam={14} />Nueva<span className="ocultar-movil">&nbsp;tarea</span></button>
         </div>
 
@@ -1800,7 +1846,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
                   </div>
                   {abierto && (
                     <div className="gcuerpo">
-                      <div className="cols"><span>Nombre</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Días creada</span><span>Tipo</span><span /></div>
+                      <div className="cols"><span>Nombre</span><span>Importancia</span><span>Responsable</span><span>Fecha</span><span>Calendario</span><span>Prioridad</span><span>Días creada</span><span>Tipo</span><span /></div>
                       {g.lista.map(filaTarea)}
                       {g.nuevaAqui ? filaNueva() : (
                         <button type="button" className="add" onClick={() => abrirNueva(g.key)}><IcoMas />Añadir tarea</button>
@@ -1828,6 +1874,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
           <span style={{ fontSize: 12, padding: "0 4px 0 6px" }}><b>{selIds.length}</b> {selIds.length === 1 ? "seleccionada" : "seleccionadas"}</span>
           <span className="lote-sep" />
           <button type="button" className="lote-btn" onClick={() => { guardar(selIds, { estado: "comp" }); setSel({}); avisar(selIds.length + (selIds.length === 1 ? " tarea completada" : " tareas completadas")); }}><IconoEstado estado="comp" tam={13} />Completar</button>
+          <button type="button" className="lote-btn" onClick={(e) => abrirPop(e, "imp", "lote", 230, 260)}><ImpNum n={null} tam={16} />Importancia</button>
           <button type="button" className="lote-btn" onClick={(e) => abrirPop(e, "prio", "lote", 200, 230)}><Bandera prio={null} />Prioridad</button>
           <button type="button" className="lote-btn" onClick={(e) => abrirPop(e, "fecha", "lote", 470, 330)}><IcoCal />Fecha</button>
           <button type="button" className="lote-btn" onClick={(e) => abrirPop(e, "tipo", "lote", 240, 110)}><span className="cuadro" style={{ background: "rgba(255,255,255,.6)", width: 10, height: 10 }} />Tipo</button>
