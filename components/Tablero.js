@@ -10,6 +10,7 @@ import VersionNueva from "@/components/VersionNueva";
 import Feedback from "@/components/Feedback";
 import Reuniones from "@/components/Reuniones";
 import Objetivos, { medirObjetivo } from "@/components/Objetivos";
+import Pipeline from "@/components/Pipeline";
 import Buscador, { anotarReciente } from "@/components/Buscador";
 import Acuerdo from "@/components/Acuerdo";
 import { TEXTO_RECORDAR } from "@/lib/acuerdo";
@@ -165,6 +166,8 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   const [plantillas, setPlantillas] = useState(() => cache?.plantillas || []);
   /* Registro del acuerdo de trabajo: errores de datos y dinero ahorrado (KPI 4 y 7). */
   const [registro, setRegistro] = useState(() => cache?.registro || []);
+  /* Pipeline de contenido: tandas que pasan de Idea a Subido (no se publica nada desde acá). */
+  const [tandas, setTandas] = useState(() => cache?.tandas || []);
   const [listoTxt, setListoTxt] = useState("");
   const [arrastrandoPin, setArrastrandoPin] = useState(null);
   const pinesRef = useRef(pines);
@@ -223,7 +226,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
 
   /* ── lectura y tiempo real ── */
   const cargar = useCallback(async () => {
-    const [a, b, l, v, hi, pr, pp, ob, pl, rg] = await Promise.all([
+    const [a, b, l, v, hi, pr, pp, ob, pl, rg, td] = await Promise.all([
       supabase.from("tareas").select("*").order("creada", { ascending: true }),
       supabase.from("comentarios").select("*").order("creado", { ascending: true }),
       supabase.from("lecturas").select("comentario_id"),
@@ -234,8 +237,10 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
       supabase.from("objetivos").select("*").order("creado", { ascending: true }),
       supabase.from("plantillas").select("*").order("nombre", { ascending: true }),
       supabase.from("registro").select("*").order("fecha", { ascending: false }).limit(1000),
+      supabase.from("tandas").select("*").order("orden", { ascending: true }).limit(2000),
     ]);
     if (!rg.error) setRegistro(rg.data || []);
+    if (!td.error) setTandas(td.data || []);
     if (!pl.error) setPlantillas(pl.data || []);
     if (!ob.error) setObjetivos(ob.data || []);
     if (!pp.error) setPropuestas(pp.data || []);
@@ -273,6 +278,7 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "objetivos" }, aplicarCambio(setObjetivos))
       .on("postgres_changes", { event: "*", schema: "public", table: "plantillas" }, aplicarCambio(setPlantillas))
       .on("postgres_changes", { event: "*", schema: "public", table: "registro" }, aplicarCambio(setRegistro))
+      .on("postgres_changes", { event: "*", schema: "public", table: "tandas" }, aplicarCambio(setTandas))
       /* Las prioridades son de cada uno: lo que cambie en otro dispositivo se vuelve a leer. */
       .on("postgres_changes", { event: "*", schema: "public", table: "prioridades" }, () => {
         supabase.from("prioridades").select("tarea_id, orden").order("orden", { ascending: true }).then(({ data, error }) => { if (!error) setPines((data || []).map((x) => x.tarea_id)); });
@@ -300,10 +306,10 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
   /* La copia del navegador se guarda sola, un rato después del último cambio. */
   useEffect(() => {
     const t = setTimeout(() => {
-      try { localStorage.setItem("tf-datos", JSON.stringify({ filas: filas.filter((f) => !String(f.id).startsWith("tmp-")), coms: coms.filter((c) => !String(c.id).startsWith("tmp-") && !c.subiendo), leidas: [...leidas], vueltas, historial: historial.slice(-400), pines, propuestas: propuestas.slice(0, 200), objetivos, plantillas, registro })); } catch {}
+      try { localStorage.setItem("tf-datos", JSON.stringify({ filas: filas.filter((f) => !String(f.id).startsWith("tmp-")), coms: coms.filter((c) => !String(c.id).startsWith("tmp-") && !c.subiendo), leidas: [...leidas], vueltas, historial: historial.slice(-400), pines, propuestas: propuestas.slice(0, 200), objetivos, plantillas, registro, tandas })); } catch {}
     }, 500);
     return () => clearTimeout(t);
-  }, [filas, coms, leidas, vueltas, historial, pines, propuestas, objetivos, plantillas, registro]);
+  }, [filas, coms, leidas, vueltas, historial, pines, propuestas, objetivos, plantillas, registro, tandas]);
 
   /* Las imágenes son privadas: se piden links firmados (valen 7 días) para las que falten. */
   useEffect(() => {
@@ -505,6 +511,8 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
     return id;
   };
   const porAprobar = propuestas.filter((p) => p.estado === "pendiente").length;
+  const tandasActivas = tandas.filter((t) => !t.archivada);
+  const tandasListas = tandasActivas.filter((t) => t.estado === "listo").length;
   const objDe = (id) => (id ? objetivos.find((o) => o.id === id) || null : null);
   const objActivos = objetivos.filter((o) => o.estado !== "archivado");
   const objOff = objActivos.filter((o) => medirObjetivo(o, tareas, hoy).estado === "off").length;
@@ -1699,6 +1707,11 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
           <span>Objetivos</span>
           {objOff > 0 && <span className="cnt" title="Objetivos atrasados">{objOff}</span>}
         </button>
+        <button type="button" className={"nav " + (vista === "contenido" ? "on" : "")} onClick={() => irA("contenido")}>
+          <Svg tam={16} ancho={1.7}><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></Svg>
+          <span>Pipeline de contenido</span>
+          {tandasListas > 0 && <span className="cnt" title="Tandas listas para subir">{tandasListas}</span>}
+        </button>
         <div className="side-linea" />
         {navs.map((n) => {
           const c = urgentes(n.id);
@@ -1751,6 +1764,9 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
           <button type="button" className={"nav nav-bandeja " + (vista === "objetivos" ? "on" : "")} onClick={() => irA("objetivos")} aria-label="Objetivos" title="Objetivos">
             <Svg tam={16} ancho={1.7}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /></Svg>{objOff > 0 && <span className="cnt">{objOff}</span>}
           </button>
+          <button type="button" className={"nav nav-bandeja " + (vista === "contenido" ? "on" : "")} onClick={() => irA("contenido")} aria-label="Pipeline de contenido" title="Pipeline de contenido">
+            <Svg tam={16} ancho={1.7}><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></Svg>{tandasListas > 0 && <span className="cnt">{tandasListas}</span>}
+          </button>
           {navs.map((n) => {
             const c = urgentes(n.id);
             return (
@@ -1764,7 +1780,15 @@ export default function Tablero({ personasLista, yo, tema, cambiarTema }) {
           </button>
         </div>
 
-        {vista === "inicio" ? <div className="bdj-scroll">{inicio()}</div> : vista === "objetivos" ? (<>
+        {vista === "inicio" ? <div className="bdj-scroll">{inicio()}</div> : vista === "contenido" ? (<>
+          <div className="head">
+            <h1>Pipeline de contenido</h1>
+            <span className="sub">{tandasActivas.length ? tandasActivas.length + (tandasActivas.length === 1 ? " tanda" : " tandas") + " · " + tandasActivas.reduce((s2, t) => s2 + (t.cantidad || 0), 0) + " piezas" : "Por tandas, de la idea a subido"}</span>
+          </div>
+          <div className="bdj-scroll pipe-scroll">
+            <Pipeline tandas={tandas} setTandas={setTandas} P={P} claves={claves.filter((k) => P[k]?.rol !== "Solo prueba" || k === yo)} yo={yo} avisar={avisar} />
+          </div>
+        </>) : vista === "objetivos" ? (<>
           <div className="head">
             <h1>Objetivos</h1>
             <span className="sub">{objActivos.length ? objActivos.length + (objActivos.length === 1 ? " activo" : " activos") + (objOff ? " · " + objOff + " atrasado" + (objOff === 1 ? "" : "s") : "") : "Sin objetivos"}</span>
